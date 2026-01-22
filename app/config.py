@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     # Vapi configuration
     vapi_api_key: str = ""
     vapi_phone_number_id: str = ""  # Optional, if required by Vapi
+    vapi_assistant_id: str = ""  # Optional, assistant ID if using assistant-based calls
     
     # Worker configuration
     worker_check_interval_seconds: int = 30

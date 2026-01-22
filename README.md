@@ -40,6 +40,7 @@ DATABASE_URL=sqlite:///./reminders.db
 # Vapi Configuration (Required)
 VAPI_API_KEY=your_vapi_api_key_here
 VAPI_PHONE_NUMBER_ID=your_phone_number_id  # Optional, if required by Vapi
+VAPI_ASSISTANT_ID=your_assistant_id  # Optional, but recommended. Create an assistant in Vapi dashboard
 
 # Worker Configuration (Optional)
 WORKER_CHECK_INTERVAL_SECONDS=30  # How often to check for due reminders
@@ -49,7 +50,10 @@ VAPI_RETRY_ATTEMPTS=3  # Number of retry attempts for failed calls
 **Getting Vapi API Key:**
 1. Sign up at [Vapi.ai](https://vapi.ai)
 2. Get your API key from the dashboard
-3. Optionally configure a phone number ID if required
+3. Create an assistant in the Vapi dashboard (recommended) and get the assistant ID
+4. Optionally configure a phone number ID if required
+
+**Important:** Vapi requires either an `assistantId` or a `serverUrl` webhook to make calls. The application uses the `vapi-python` library. If you don't have an assistant ID, you'll need to set up a webhook server URL that handles the call flow and speaks the message.
 
 **Note:** If `DATABASE_URL` is not set or is empty, the application will default to `sqlite:///./reminders.db` in the project root.
 

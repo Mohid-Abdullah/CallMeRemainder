@@ -15,4 +15,5 @@ dependencies = [
     "requests>=2.31.0",
     "sqlalchemy>=2.0.46",
     "uvicorn>=0.40.0",
+    "vapi-python==0.1.9",
 ]
