@@ -26,7 +26,7 @@ def trigger_outbound_call(
         return {"success": False, "error": err}
 
     try:
-        url = "https://api.vapi.ai/calls"
+        url = "https://api.vapi.ai/call"
         headers = {
             "Authorization": f"Bearer {settings.vapi_api_key}",
             "Content-Type": "application/json"

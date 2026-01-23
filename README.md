@@ -14,15 +14,14 @@ A FastAPI application for managing reminders with automatic phone call notificat
 
 ## Setup
 
-### 1. Create a virtual environment:
+### 1. Install uv (if not already installed):
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
 ### 2. Install dependencies:
 ```bash
-pip install -e .
+uv sync
 ```
 
 ### 3. Set up environment variables:
@@ -38,9 +37,8 @@ DEBUG=False
 DATABASE_URL=sqlite:///./reminders.db
 
 # Vapi Configuration (Required)
-VAPI_API_KEY=your_vapi_api_key_here
-VAPI_PHONE_NUMBER_ID=your_phone_number_id  # Optional, if required by Vapi
-VAPI_ASSISTANT_ID=your_assistant_id  # Optional, but recommended. Create an assistant in Vapi dashboard
+VAPI_API_KEY=your_vapi_private_api_key_here
+VAPI_PHONE_NUMBER_ID=your_phone_number_id  # Required for outbound calls
 
 # Worker Configuration (Optional)
 WORKER_CHECK_INTERVAL_SECONDS=30  # How often to check for due reminders
@@ -49,11 +47,10 @@ VAPI_RETRY_ATTEMPTS=3  # Number of retry attempts for failed calls
 
 **Getting Vapi API Key:**
 1. Sign up at [Vapi.ai](https://vapi.ai)
-2. Get your API key from the dashboard
-3. Create an assistant in the Vapi dashboard (recommended) and get the assistant ID
-4. Optionally configure a phone number ID if required
+2. Get your **private API key** from the dashboard (under API Keys)
+3. Configure a phone number ID in the Vapi dashboard for outbound calls
 
-**Important:** Vapi requires either an `assistantId` or a `serverUrl` webhook to make calls. The application uses the `vapi-python` library. If you don't have an assistant ID, you'll need to set up a webhook server URL that handles the call flow and speaks the message.
+**Important:** The application uses Vapi's REST API directly to create outbound calls with a transient assistant. No assistant ID is required as the call is configured dynamically with the reminder message.
 
 **Note:** If `DATABASE_URL` is not set or is empty, the application will default to `sqlite:///./reminders.db` in the project root.
 
@@ -69,7 +66,7 @@ This will:
 
 ### 5. Run the application:
 ```bash
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 ```
 
 The API will be available at `http://localhost:8000`
@@ -125,7 +122,7 @@ The application uses a **background worker** that runs periodically (every 30 se
    - `status = PENDING`
 
 2. For each due reminder:
-   - Makes a phone call using Vapi API
+   - Makes a phone call using Vapi's REST API with a transient assistant
    - Updates reminder status:
      - `COMPLETED` if call succeeds
      - `FAILED` if call fails after retries
@@ -216,11 +213,12 @@ The `Reminder` model includes:
 
 ### Calls Not Being Made
 
-1. **Check Vapi API Key**: Ensure `VAPI_API_KEY` is set correctly in `.env`
-2. **Check Worker Logs**: Look for errors in the application logs
-3. **Verify Reminder Status**: Check if reminder status is `PENDING`
-4. **Check Scheduled Time**: Ensure `scheduled_time` is in UTC and in the past
-5. **Check Worker Interval**: Verify `WORKER_CHECK_INTERVAL_SECONDS` is reasonable (default: 30s)
+1. **Check Vapi Private API Key**: Ensure `VAPI_API_KEY` is set to your private API key from the Vapi dashboard
+2. **Check Phone Number ID**: Ensure `VAPI_PHONE_NUMBER_ID` is set to a valid phone number configured for outbound calls
+3. **Check Worker Logs**: Look for errors in the application logs
+4. **Verify Reminder Status**: Check if reminder status is `PENDING`
+5. **Check Scheduled Time**: Ensure `scheduled_time` is in UTC and in the past
+6. **Check Worker Interval**: Verify `WORKER_CHECK_INTERVAL_SECONDS` is reasonable (default: 30s)
 
 ### Phone Number Validation Errors
 
@@ -243,7 +241,7 @@ app/
 ├── models.py        # SQLAlchemy models
 ├── schemas.py       # Pydantic schemas with validation
 ├── crud.py          # Database operations
-├── vapi.py          # Vapi API integration
+├── vapi.py          # Vapi REST API integration
 ├── worker.py        # Background worker for processing reminders
 ├── scheduler.py      # APScheduler setup
 ├── database.py      # Database engine and session
