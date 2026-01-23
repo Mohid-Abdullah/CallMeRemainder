@@ -3,9 +3,10 @@ Background worker for processing due reminders and triggering Vapi calls.
 """
 import logging
 from datetime import datetime
+
 from app.database import SessionLocal
 from app import models, crud
-from app.vapi import vapi_client
+from app.vapi import trigger_outbound_call
 
 logger = logging.getLogger(__name__)
 
@@ -19,41 +20,67 @@ def check_and_process_due_reminders():
     try:
         # Get all due reminders
         due_reminders = crud.get_due_reminders(db)
-        
+
         if not due_reminders:
             logger.debug("No due reminders found")
             return
-        
-        logger.info(f"Found {len(due_reminders)} due reminder(s) to process")
-        
+
+        logger.info("Found %s due reminder(s) to process", len(due_reminders))
+
         for reminder in due_reminders:
             try:
-                logger.info(f"Processing reminder {reminder.id}: {reminder.title}")
-                
-                # Make the call using Vapi
-                result = vapi_client.make_call(
-                    phone_number=reminder.phone_number,
-                    message=reminder.message
+                logger.info(
+                    "Processing reminder %s: %s",
+                    reminder.id,
+                    reminder.title,
                 )
-                
+
+                # Trigger Vapi outbound call
+                result = trigger_outbound_call(
+                    phone_number=reminder.phone_number,
+                    message=reminder.message,
+                    reminder_id=reminder.id,
+                )
+
                 # Update reminder status based on result
                 if result.get("success"):
-                    crud.update_reminder_status(db, reminder.id, models.ReminderStatus.COMPLETED)
-                    logger.info(f"Reminder {reminder.id} completed successfully. Call ID: {result.get('call_id')}")
+                    crud.update_reminder_status(
+                        db, reminder.id, models.ReminderStatus.COMPLETED
+                    )
+                    logger.info(
+                        "Reminder %s completed successfully. Call ID: %s",
+                        reminder.id,
+                        result.get("call_id"),
+                    )
                 else:
-                    crud.update_reminder_status(db, reminder.id, models.ReminderStatus.FAILED)
+                    crud.update_reminder_status(
+                        db, reminder.id, models.ReminderStatus.FAILED
+                    )
                     error = result.get("error", "Unknown error")
-                    logger.error(f"Reminder {reminder.id} failed: {error}")
-                    
+                    logger.error("Reminder %s failed: %s", reminder.id, error)
+
             except Exception as e:
                 # Mark as failed if exception occurs
-                logger.error(f"Exception processing reminder {reminder.id}: {str(e)}", exc_info=True)
+                logger.error(
+                    "Exception processing reminder %s: %s",
+                    reminder.id,
+                    e,
+                    exc_info=True,
+                )
                 try:
-                    crud.update_reminder_status(db, reminder.id, models.ReminderStatus.FAILED)
+                    crud.update_reminder_status(
+                        db, reminder.id, models.ReminderStatus.FAILED
+                    )
                 except Exception as db_error:
-                    logger.error(f"Failed to update reminder {reminder.id} status: {str(db_error)}")
-        
+                    logger.error(
+                        "Failed to update reminder %s status: %s",
+                        reminder.id,
+                        db_error,
+                    )
+
     except Exception as e:
-        logger.error(f"Error in check_and_process_due_reminders: {str(e)}", exc_info=True)
+        logger.error(
+            "Error in check_and_process_due_reminders: %s", e, exc_info=True
+        )
     finally:
         db.close()

@@ -1,182 +1,71 @@
 """
-Vapi integration for making phone calls.
+Vapi integration for making outbound reminder calls using the Vapi REST API.
 """
 import logging
-import time
+from typing import Optional, Dict, Any
+
 import requests
-from typing import Optional, Dict
+
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
-class VapiClient:
-    """Client for interacting with Vapi API."""
-    
-    def __init__(self, api_key: Optional[str] = None):
-        """
-        Initialize Vapi client.
-        
-        Args:
-            api_key: Vapi API key (defaults to settings.vapi_api_key)
-        """
-        self.api_key = api_key or settings.vapi_api_key
-        self.base_url = "https://api.vapi.ai"
-        self.headers = {
-            "Authorization": f"Bearer {self.api_key}",
+# Note: Using REST API directly as vapi_python package doesn't support outbound calls
+def trigger_outbound_call(
+    phone_number: str, message: str, reminder_id: int
+) -> Dict[str, Any]:
+    """
+    Triggers an outbound call using Vapi's REST API.
+
+    Uses a transient assistant so each call can have a unique reminder message.
+    """
+    if not settings.vapi_api_key:
+        err = "Vapi API key not configured. Check VAPI_API_KEY."
+        logger.error(err)
+        return {"success": False, "error": err}
+
+    try:
+        url = "https://api.vapi.ai/call"
+        headers = {
+            "Authorization": f"Bearer {settings.vapi_api_key}",
             "Content-Type": "application/json"
         }
-    
-    def make_call(
-        self,
-        phone_number: str,
-        message: str,
-        retry_attempts: Optional[int] = None
-    ) -> Dict[str, any]:
-        """
-        Make a phone call using Vapi.
-        
-        Args:
-            phone_number: Phone number in E.164 format
-            message: Message to speak during the call
-            retry_attempts: Number of retry attempts (defaults to settings.vapi_retry_attempts)
-            
-        Returns:
-            Dictionary with 'success' (bool) and 'call_id' or 'error' keys
-        """
-        retry_attempts = retry_attempts or settings.vapi_retry_attempts
-        
-        for attempt in range(retry_attempts):
-            try:
-                result = self._initiate_call(phone_number, message)
-                if result.get("success"):
-                    logger.info(f"Call initiated successfully: {result.get('call_id')}")
-                    return result
-                else:
-                    error = result.get("error", "Unknown error")
-                    logger.warning(f"Call initiation failed (attempt {attempt + 1}/{retry_attempts}): {error}")
-                    
-                    # Exponential backoff
-                    if attempt < retry_attempts - 1:
-                        wait_time = 2 ** attempt
-                        time.sleep(wait_time)
-            except Exception as e:
-                logger.error(f"Exception during call initiation (attempt {attempt + 1}/{retry_attempts}): {str(e)}")
-                if attempt < retry_attempts - 1:
-                    wait_time = 2 ** attempt
-                    time.sleep(wait_time)
-        
-        # All retries failed
-        error_msg = f"Failed to initiate call after {retry_attempts} attempts"
-        logger.error(error_msg)
-        return {"success": False, "error": error_msg}
-    
-    def _initiate_call(self, phone_number: str, message: str) -> Dict[str, any]:
-        """
-        Make API call to Vapi to initiate a phone call.
-        
-        Vapi API structure may vary. This implementation supports common patterns:
-        - Using assistantId with a serverUrl webhook
-        - Direct message parameter
-        - Customer phone number in customer.number or to field
-        
-        Args:
-            phone_number: Phone number in E.164 format
-            message: Message to speak
-            
-        Returns:
-            Dictionary with call result
-        """
-        if not self.api_key:
-            return {"success": False, "error": "Vapi API key not configured"}
-        
-        # Vapi API endpoint for creating a call
-        # Common endpoints: /call, /calls, /phone/call
-        url = f"{self.base_url}/call"
-        
-        # Build payload - try common Vapi API patterns
-        payload = {
-            "customer": {
-                "number": phone_number
-            }
+        data = {
+            "phoneNumberId": settings.vapi_phone_number_id,
+            "customer": {"number": phone_number},
+            "assistant": {
+                "firstMessage": message,
+                "model": {
+                    "provider": "openai",
+                    "model": "gpt-4o",
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Speak this reminder clearly."
+                        }
+                    ],
+                },
+            },
+            "metadata": {"reminder_id": str(reminder_id)},
         }
-        
-        # Add phone number ID if configured
-        if settings.vapi_phone_number_id:
-            payload["phoneNumberId"] = settings.vapi_phone_number_id
-        
-        # Add message - Vapi may accept this directly or via assistant/serverUrl
-        # Try direct message first, then assistant/serverUrl pattern
-        payload["message"] = message
-        
-        # Alternative: If Vapi requires assistantId, you may need to create an assistant
-        # or use a serverUrl webhook that speaks the message
-        # For now, we'll try the direct message approach
-        
-        try:
-            response = requests.post(url, json=payload, headers=self.headers, timeout=30)
-            response.raise_for_status()
-            
-            data = response.json()
-            # Try common response field names for call ID
-            call_id = (
-                data.get("id") or 
-                data.get("callId") or 
-                data.get("call_id") or
-                data.get("data", {}).get("id")
+        response = requests.post(url, headers=headers, json=data)
+        if response.status_code == 201:
+            call_data = response.json()
+            call_id = call_data.get("id")
+            logger.info(
+                "Vapi call created for reminder %s: %s", reminder_id, call_id
             )
-            
-            # If call was initiated successfully (even without explicit call_id)
-            if response.status_code in [200, 201]:
-                return {
-                    "success": True,
-                    "call_id": call_id,
-                    "data": data
-                }
-            else:
-                return {"success": False, "error": f"Unexpected status code: {response.status_code}"}
-                
-        except requests.exceptions.RequestException as e:
-            error_msg = f"Vapi API error: {str(e)}"
-            if hasattr(e, 'response') and e.response is not None:
-                try:
-                    error_data = e.response.json()
-                    error_msg = error_data.get("message") or error_data.get("error") or error_msg
-                    logger.error(f"Vapi API error response: {error_data}")
-                except:
-                    error_msg = f"HTTP {e.response.status_code}: {error_msg}"
-            
+            return {"success": True, "call_id": call_id, "call": call_data}
+        else:
+            error_msg = f"Failed to create call: {response.status_code} - {response.text}"
+            logger.error(error_msg)
             return {"success": False, "error": error_msg}
-    
-    def check_call_status(self, call_id: str) -> Dict[str, any]:
-        """
-        Check the status of a call.
-        
-        Args:
-            call_id: Vapi call ID
-            
-        Returns:
-            Dictionary with call status
-        """
-        if not self.api_key:
-            return {"success": False, "error": "Vapi API key not configured"}
-        
-        url = f"{self.base_url}/call/{call_id}"
-        
-        try:
-            response = requests.get(url, headers=self.headers, timeout=30)
-            response.raise_for_status()
-            data = response.json()
-            
-            return {
-                "success": True,
-                "status": data.get("status"),
-                "data": data
-            }
-        except requests.exceptions.RequestException as e:
-            error_msg = f"Vapi API error: {str(e)}"
-            return {"success": False, "error": error_msg}
-
-
-# Global Vapi client instance
-vapi_client = VapiClient()
+    except Exception as e:
+        logger.error(
+            "Error triggering Vapi call for reminder %s: %s",
+            reminder_id,
+            e,
+            exc_info=True,
+        )
+        return {"success": False, "error": str(e)}
